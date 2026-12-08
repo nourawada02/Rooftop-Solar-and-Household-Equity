@@ -225,6 +225,10 @@ def london_write_hourly_and_log():
         entry("London readings", "Duplicate (household, timestamp) rows",
               "Kept one row per household and timestamp", f"{counts['duplicate_rows']:,} rows",
               "A meter produces one reading per half-hour."),
+        entry("London readings", "Outliers and impossible values (negative or implausibly large readings)",
+              "Checked; none removed", "0 rows",
+              "The profile found no negative readings and a maximum of 5.834 kWh per half-hour, which a real home can reach. "
+              "Heavy users are real households, so they stay in the data."),
         entry("London readings", f"Missing half-hours in short gaps (up to {MAX_GAP_TO_FILL} in a row, i.e. 2 hours)",
               "Filled by straight-line interpolation between the neighbouring readings; flagged `is_imputed`",
               f"{counts['filled_count']:,} readings in {counts['short_gaps']:,} gaps",

@@ -1,4 +1,4 @@
-# Rooftop Solar and Household Equity
+# Solarshare: Rooftop Solar and Household Equity
 
 **Guiding question:** Would rooftop solar cut grid demand most for the households that need it most?
 
@@ -15,17 +15,30 @@ Intro to Data Science final project, Theme 2: Household energy and solar.
 3. How much does a home battery add to solar self-consumption and estimated savings?
 4. How far does real inverter output fall short of modelled output, and how does that change the estimates?
 
+A Beirut scenario and a Lebanon customer case (rationed state electricity plus a private
+generator) are included as an extension. They use the London households under Beirut's
+sunshine and are labelled as scenarios.
+
 ## Repository layout
 
 | Folder | Contents |
 | --- | --- |
-| `data/raw/` | Untouched downloads (not committed; see below) |
-| `data/clean/` | Cleaned CSV/JSON files produced by the cleaning scripts |
-| `cleaning/` | Profiling and cleaning notebooks or scripts, plus `cleaning_log.md` |
-| `sql/` | `schema.sql`, `load.sql`, `queries.sql` |
-| `mongodb/` | `schema.md`, `import.md`, `queries.js` |
-| `powerbi/` | Final `.pbix` file and PDF export of each page |
-| `scripts/` | Helper scripts (PVGIS download) |
+| `data/raw/` | Untouched downloads (not committed) |
+| `data/clean/` | Cleaned files produced by the cleaning scripts (not committed) |
+| `scripts/` | `fetch_pvgis.py`, downloads the PVGIS solar series |
+| `cleaning/` | Sampling, profiling and cleaning scripts, `data_profile.md`, `cleaning_log.md`, before/after figures |
+| `sql/` | `schema.sql`, `load.sql`, `queries.sql`, `query_results.txt`, ER diagram, simulation and Lebanon schemas |
+
+| `mongodb/` | `01_build_documents.py`, `schema.md`, `import.md`, `queries.js`, `query_results.txt` |
+| `integration/` | Integration and simulation scripts, findings, PostgreSQL versus MongoDB comparison |
+| `powerbi/` | `solar_equity.pbix`, PDF export of the pages, theme file |
+| `report.pdf`, `slides.pdf` | Final report and presentation |
+
+## Requirements
+
+- Docker Desktop
+- Python 3.10 or later
+- Power BI Desktop (only to open the dashboard)
 
 ## How to reproduce
 
@@ -42,42 +55,87 @@ Intro to Data Science final project, Theme 2: Household energy and solar.
    python scripts/fetch_pvgis.py
    ```
 
-   This writes one JSON file per city into `data/raw/pvgis/`.
-
 ### 2. Start the databases
 
 ```
-cp .env.example .env      # then change the passwords
+cp .env.example .env      # then set both passwords
 docker compose up -d
+docker compose ps         # both containers should be "running"
 ```
 
-PostgreSQL listens on port 5432 and MongoDB on port 27017.
+Ports on the host are set in `.env`. We use `POSTGRES_PORT=5433` and the default
+`MONGO_PORT=27018`, because many Windows machines already have a PostgreSQL on 5432 or
+a MongoDB on 27017. `sql/schema.sql` is applied automatically the first time the
+PostgreSQL container starts.
 
-### 3. Clean, load, query
+### 3. Clean the data
 
-Steps to be added as each phase is completed:
+```
+python cleaning/01_sample_households.py
+python cleaning/02_profile_data.py
+python cleaning/03_clean_data.py
+```
 
-- [ ] Run the cleaning scripts in `cleaning/`
-- [ ] Load PostgreSQL with `sql/load.sql`
-- [ ] Import MongoDB with the commands in `mongodb/import.md`
-- [ ] Open `powerbi/` dashboard
+The first script samples 500 households (seed 42). The second writes
+`cleaning/data_profile.md`. The third writes the cleaned files to `data/clean/`, the log
+to `cleaning/cleaning_log.md` and three figures to `cleaning/figures/`. The London steps
+read a very large file and take several minutes.
+
+### 4. Load and query PostgreSQL
+
+Replace `solar` and `solar_equity` if you changed the user or database name in `.env`.
+
+```
+docker compose exec -T postgres psql -U solar -d solar_equity -f /dev/stdin < sql/load.sql
+docker compose exec -T postgres psql -U solar -d solar_equity -f /dev/stdin < sql/queries.sql
+```
+
+In PowerShell use `Get-Content sql/load.sql | docker compose exec -T postgres psql -U solar -d solar_equity`.
+`load.sql` ends by printing the row count of each table (reading_hourly: 4,371,602).
+
+The ER diagram (`sql/er_diagram.png`) shows the seven source tables in `schema.sql`. The
+tables in `simulation_schema.sql` and `lebanon_schema.sql` hold derived results; the
+integration scripts in step 6 create and fill them.
+
+### 5. Build, import and query MongoDB
+
+```
+python mongodb/01_build_documents.py
+```
+
+Then follow `mongodb/import.md`. It runs `mongoimport` inside the container for
+`solar_systems` (46 documents) and `solar_daily` (2,194 documents), and then:
+
+```
+docker compose cp mongodb/queries.js mongo:/tmp/queries.js
+docker compose exec mongo mongosh -u <user> -p --authenticationDatabase admin solar_equity /tmp/queries.js
+```
+
+### 6. Integrate and simulate
+
+```
+python integration/01_integrate_and_simulate.py
+python integration/02_plot_combined_profile.py
+python integration/03_lebanon_outage_simulation.py
+```
+
+The first script reads demand from PostgreSQL and solar output from MongoDB, runs 96
+scenarios and writes the results to PostgreSQL (`sim_scenario`, `sim_result`,
+`solar_profile`) and to `integration/findings.md`. The third runs the Lebanon case and
+writes `lb_scenario`, `lb_result` and `integration/lebanon_findings.md`.
+
+### 7. Open the dashboard
+
+Open `powerbi/solar_equity.pbix` in Power BI Desktop. The data is imported, so the file
+opens without the databases. To refresh it, the PostgreSQL container must be running on
+`localhost:5433`. `powerbi/solar_equity.pdf` is an export of every page.
 
 ## Data sources
 
 | Source | Provider | Store |
 | --- | --- | --- |
 | Smart Meters in London | UK Power Networks, via Kaggle | PostgreSQL |
-| PVGIS hourly radiation API | EU Joint Research Centre | MongoDB |
+| PVGIS 5.3 hourly radiation API | EU Joint Research Centre | MongoDB |
 | Solar Power Generation Data | Kaggle | MongoDB |
 
-## AI use
-
-The course policy requires stating where and how AI tools were used.
-
-- Claude (Anthropic) helped brainstorm the topic, draft the proposal, and create this
-  repository skeleton (folder layout, Docker Compose file, PVGIS download script, templates).
-- Add further uses here as the project progresses.
-
-## Team
-
-See `contributions.md`.
+Raw and cleaned data are not committed because of their size. Steps 1 and 3 recreate them.

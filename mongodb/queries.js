@@ -4,7 +4,8 @@
 //   solar_systems  one document per system (2 modelled PVGIS systems, 44 inverters)
 //   solar_daily    one document per system per day, readings embedded as an array
 //
-// Run from the project root (PowerShell), after mongodb/02_import_data.py:
+// Run from the project root (PowerShell), after the data is imported
+// (mongoimport as in mongodb/import.md, or mongodb/02_import_data.py):
 //   docker compose cp mongodb/queries.js mongo:/tmp/queries.js
 //   docker compose exec -T mongo sh -c 'mongosh --quiet -u $MONGO_INITDB_ROOT_USERNAME -p $MONGO_INITDB_ROOT_PASSWORD --authenticationDatabase admin /tmp/queries.js' | Out-File -Encoding utf8 mongodb/query_results.txt
 //
